@@ -1924,6 +1924,7 @@ void serial_callback(uint8_t sbyte) {
             st_airtime_limit = (float)at/(100.0*100.0);
             if (st_airtime_limit >= 1.0) { st_airtime_limit = 0.0; }
           }
+          airtime_conf_save();
           kiss_indicate_st_alock();
         }
     } else if (command == CMD_LT_ALOCK) {
@@ -1947,6 +1948,7 @@ void serial_callback(uint8_t sbyte) {
             lt_airtime_limit = (float)at/(100.0*100.0);
             if (lt_airtime_limit >= 1.0) { lt_airtime_limit = 0.0; }
           }
+          airtime_conf_save();
           kiss_indicate_lt_alock();
         }
     } else if (command == CMD_STAT_RX) {

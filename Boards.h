@@ -105,6 +105,10 @@
   #define BOARD_HELTEC_TRACKER_V2 0x45
   #define MODEL_CB            0xCB // Heltec Wireless Tracker V2, 863-928 MHz, 28dBm
 
+  #define PRODUCT_SENSECAP_SOLAR 0xC5
+  #define BOARD_SENSECAP_SOLAR 0x46 // Seeed SenseCAP Solar Node
+  #define MODEL_CC            0xCC // SenseCAP Solar Node, 862-930 MHz
+
   #define PRODUCT_HELTEC_T114 0xC2 // Heltec Mesh Node T114
   #define BOARD_HELTEC_T114   0x3C
   #define MODEL_C6            0xC6 // Heltec Mesh Node T114, 470-510 MHz
@@ -914,6 +918,43 @@
 
       // User Input Button
       const int pin_btn_usr1 = 31;   // AIN1 (WB_A1) on J11 header / connector pin 22
+
+    #elif BOARD_MODEL == BOARD_SENSECAP_SOLAR
+      #define MODEM SX1262
+      #define HAS_EEPROM false
+      #define HAS_DISPLAY false
+      #define HAS_BLUETOOTH false
+      #define HAS_BLE true
+      #define HAS_CONSOLE false
+      #define HAS_PMU true
+      #define HAS_NP false
+      #define HAS_SD false
+      #define HAS_TCXO true
+      #define HAS_BUSY true
+      #define HAS_RF_SWITCH_RX_TX true
+      #define HAS_INPUT true
+      #define DIO2_AS_RF_SWITCH true
+      #define CONFIG_UART_BUFFER_SIZE 6144
+      #define CONFIG_QUEUE_SIZE 6144
+      #define CONFIG_QUEUE_MAX_LENGTH 200
+      #define EEPROM_SIZE 296
+      #define EEPROM_OFFSET EEPROM_SIZE-EEPROM_RESERVED
+      #define BLE_MANUFACTURER "Seeed Studio"
+      #define BLE_MODEL "SenseCAP Solar Node"
+
+      const int pin_btn_usr1 = 20;
+      const int pin_reset = 2;
+      const int pin_cs = 4;
+      const int pin_sclk = 8;
+      const int pin_mosi = 10;
+      const int pin_miso = 9;
+      const int pin_busy = 3;
+      const int pin_dio = 1;
+      const int pin_rxen = 5;
+      const int pin_txen = -1;
+      const int pin_led_rx = 11;
+      const int pin_led_tx = 12;
+      const int pin_tcxo_enable = -1;
 
     #elif BOARD_MODEL == BOARD_TECHO
       #define _PINNUM(port, pin) ((port) * 32 + (pin))

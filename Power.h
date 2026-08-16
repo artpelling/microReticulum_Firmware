@@ -197,6 +197,13 @@ float pmu_temperature = PMU_TEMP_MIN-1;
   bool bat_voltage_dropping = false;
   float bat_delay_v = 0;
   float bat_state_change_v = 0;
+#elif BOARD_MODEL == BOARD_SENSECAP_SOLAR
+  // Match Meshtastic's Solar Node ADC calibration and OCV end points.
+  #define BAT_V_MIN       2.786
+  #define BAT_V_MAX       4.200
+  #define BATTERY_SENSE_SAMPLES 15
+  const uint8_t pin_vbat = 16;
+  const uint8_t pin_vbat_enable = 19;
 #elif BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
   #define BAT_V_MIN       3.15
   #define BAT_V_MAX       4.2
@@ -216,8 +223,12 @@ float pmu_temperature = PMU_TEMP_MIN-1;
 #endif
 
 uint32_t last_pmu_update = 0;
+#if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+int pmu_update_interval = 60*60*1000;
+#else
 uint8_t pmu_target_pps = 1;
 int pmu_update_interval = 1000/pmu_target_pps;
+#endif
 uint8_t pmu_charged_ascertain = 0;
 uint8_t pmu_rc = 0;
 uint8_t pmu_sc = 0;
@@ -235,7 +246,27 @@ void measure_temperature() {
 }
 
 void measure_battery() {
-  #if BOARD_MODEL == BOARD_RNODE_NG_21 || BOARD_MODEL == BOARD_LORA32_V2_1 || BOARD_MODEL == BOARD_HELTEC32_V3 || BOARD_MODEL == BOARD_HELTEC32_V4 || BOARD_MODEL == BOARD_HELTEC_TRACKER_V2 || BOARD_MODEL == BOARD_TDECK || BOARD_MODEL == BOARD_T3S3 || BOARD_MODEL == BOARD_HELTEC_T114 || BOARD_MODEL == BOARD_TECHO || BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
+  #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+    // D19 enables the divider when LOW. Keep it off except during a reading.
+    uint32_t raw = 0;
+    digitalWrite(pin_vbat_enable, LOW);
+    delay(10);
+    for (uint8_t i = 0; i < BATTERY_SENSE_SAMPLES; i++) raw += analogRead(pin_vbat);
+    digitalWrite(pin_vbat_enable, HIGH);
+
+    const float battery_mv = (raw / (float)BATTERY_SENSE_SAMPLES) * (3.3f * 3300.0f / 4096.0f);
+    battery_installed = true;
+    battery_indeterminate = true;
+    battery_voltage = battery_mv / 1000.0f;
+    const float percent = ((battery_voltage - BAT_V_MIN) / (BAT_V_MAX - BAT_V_MIN)) * 100.0f;
+    battery_percent = (float)((uint8_t)(percent < 0.0f ? 0.0f : (percent > 100.0f ? 100.0f : percent)));
+    // CN3165 does not expose a readable charging/fault state.
+    battery_state = BATTERY_STATE_UNKNOWN;
+    battery_ready = true;
+    #if MCU_VARIANT == MCU_NRF52
+      if (bt_state != BT_STATE_OFF) { blebas.write(battery_percent); }
+    #endif
+  #elif BOARD_MODEL == BOARD_RNODE_NG_21 || BOARD_MODEL == BOARD_LORA32_V2_1 || BOARD_MODEL == BOARD_HELTEC32_V3 || BOARD_MODEL == BOARD_HELTEC32_V4 || BOARD_MODEL == BOARD_HELTEC_TRACKER_V2 || BOARD_MODEL == BOARD_TDECK || BOARD_MODEL == BOARD_T3S3 || BOARD_MODEL == BOARD_HELTEC_T114 || BOARD_MODEL == BOARD_TECHO || BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
     battery_installed = true;
     #if BOARD_MODEL == BOARD_HELTEC32_V3 || BOARD_MODEL == BOARD_HELTEC32_V4 || BOARD_MODEL == BOARD_HELTEC_TRACKER_V2
       battery_indeterminate = false;
@@ -429,16 +460,25 @@ void measure_battery() {
 //printf("[battery] voltage=%f, percent=%f, state=%u\n", battery_voltage, battery_percent, battery_state);
 
   if (battery_ready) {
-    pmu_rc++;
-    if (pmu_rc%PMU_R_INTERVAL == 0) {
+    #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
       kiss_indicate_battery();
-      if (pmu_temp_sensor_ready) { kiss_indicate_temperature(); }
-    }
+    #else
+      pmu_rc++;
+      if (pmu_rc%PMU_R_INTERVAL == 0) {
+        kiss_indicate_battery();
+        if (pmu_temp_sensor_ready) { kiss_indicate_temperature(); }
+      }
+    #endif
   }
 }
 
-void update_pmu() {
-  if (millis()-last_pmu_update >= pmu_update_interval) {
+void update_pmu(bool on_demand = false) {
+  uint32_t interval = pmu_update_interval;
+  #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+    // A metric response may request a fresh reading, but never twice within 5 s.
+    if (on_demand) interval = 5000;
+  #endif
+  if (millis()-last_pmu_update >= interval) {
     measure_battery();
     measure_temperature();
     last_pmu_update = millis();
@@ -450,7 +490,16 @@ bool init_pmu() {
     pmu_temp_sensor_ready = true;
   #endif
 
-  #if BOARD_MODEL == BOARD_RNODE_NG_21 || BOARD_MODEL == BOARD_LORA32_V2_1 || BOARD_MODEL == BOARD_TDECK || BOARD_MODEL == BOARD_T3S3 || BOARD_MODEL == BOARD_TECHO || BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
+  #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+    pinMode(pin_vbat, INPUT);
+    pinMode(pin_vbat_enable, OUTPUT);
+    digitalWrite(pin_vbat_enable, HIGH);
+    analogReference(AR_INTERNAL_3_0);
+    analogReadResolution(12);
+    // Take the first reading on the first main-loop iteration.
+    last_pmu_update = millis() - pmu_update_interval;
+    return true;
+  #elif BOARD_MODEL == BOARD_RNODE_NG_21 || BOARD_MODEL == BOARD_LORA32_V2_1 || BOARD_MODEL == BOARD_TDECK || BOARD_MODEL == BOARD_T3S3 || BOARD_MODEL == BOARD_TECHO || BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
     pinMode(pin_vbat, INPUT);
     #if BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
       analogReference(AR_INTERNAL_3_0);

@@ -407,6 +407,13 @@ extern RNS::Reticulum reticulum;
     void led_tx_off() { digitalWrite(pin_led_tx, HIGH); }
 		void led_id_on()  { }
 		void led_id_off() { }
+  #elif BOARD_MODEL == BOARD_SENSECAP_SOLAR
+    void led_rx_on()  { digitalWrite(pin_led_rx, HIGH); }
+    void led_rx_off() { digitalWrite(pin_led_rx, LOW); }
+    void led_tx_on()  { digitalWrite(pin_led_tx, HIGH); }
+    void led_tx_off() { digitalWrite(pin_led_tx, LOW); }
+		void led_id_on()  { }
+		void led_id_off() { }
   #elif BOARD_MODEL == BOARD_TECHO
 		void led_rx_on()  { digitalWrite(pin_led_rx, LED_ON); }
 		void led_rx_off() {	digitalWrite(pin_led_rx, LED_OFF); }
@@ -1739,7 +1746,7 @@ bool eeprom_product_valid() {
 	#elif PLATFORM == PLATFORM_ESP32
 	if (rval == PRODUCT_RNODE || rval == BOARD_RNODE_NG_20 || rval == BOARD_RNODE_NG_21 || rval == PRODUCT_HMBRW || rval == PRODUCT_TBEAM || rval == PRODUCT_T32_10 || rval == PRODUCT_T32_20 || rval == PRODUCT_T32_21 || rval == PRODUCT_H32_V2 || rval == PRODUCT_H32_V3 || rval == PRODUCT_H32_V4 || rval == PRODUCT_HTRACKER_V2 || rval == PRODUCT_TDECK_V1 || rval == PRODUCT_TBEAM_S_V1  || rval == PRODUCT_XIAO_S3) {
 	#elif PLATFORM == PLATFORM_NRF52
-	if (rval == PRODUCT_RAK4631 || rval == PRODUCT_HELTEC_T114 || rval == PRODUCT_TECHO || rval == PRODUCT_HMBRW) {
+	if (rval == PRODUCT_RAK4631 || rval == PRODUCT_HELTEC_T114 || rval == PRODUCT_TECHO || rval == PRODUCT_SENSECAP_SOLAR || rval == PRODUCT_HMBRW) {
 	#elif PLATFORM == PLATFORM_NATIVE
 	if (rval == PRODUCT_NATIVE_LINUX) {
 	#else
@@ -1798,6 +1805,8 @@ bool eeprom_model_valid() {
   if (model == MODEL_11 || model == MODEL_12) {
   #elif BOARD_MODEL == BOARD_RAK3401
   if (model == MODEL_13 || model == MODEL_14) {
+  #elif BOARD_MODEL == BOARD_SENSECAP_SOLAR
+  if (model == MODEL_CC) {
 	#elif BOARD_MODEL == BOARD_HUZZAH32
 	if (model == MODEL_FF) {
 	#elif BOARD_MODEL == BOARD_GENERIC_ESP32
@@ -1961,6 +1970,15 @@ bool eeprom_have_conf() {
 	}
 }
 
+void airtime_conf_save() {
+	uint16_t st = st_airtime_limit > 0.0 && st_airtime_limit < 1.0 ? (uint16_t)(st_airtime_limit*10000.0) : 0;
+	uint16_t lt = lt_airtime_limit > 0.0 && lt_airtime_limit < 1.0 ? (uint16_t)(lt_airtime_limit*10000.0) : 0;
+	eeprom_update(eeprom_addr(ADDR_CONF_STAL), st>>8);
+	eeprom_update(eeprom_addr(ADDR_CONF_STAL)+1, st);
+	eeprom_update(eeprom_addr(ADDR_CONF_LTAL), lt>>8);
+	eeprom_update(eeprom_addr(ADDR_CONF_LTAL)+1, lt);
+}
+
 void eeprom_conf_load() {
 	if (eeprom_have_conf()) {
         #if HAS_EEPROM
@@ -1976,6 +1994,15 @@ void eeprom_conf_load() {
             lora_freq = (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_FREQ)+0x00) << 24 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_FREQ)+0x01) << 16 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_FREQ)+0x02) << 8 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_FREQ)+0x03);
             lora_bw = (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_BW)+0x00) << 24 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_BW)+0x01) << 16 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_BW)+0x02) << 8 | (uint32_t)eeprom_read(eeprom_addr(ADDR_CONF_BW)+0x03);
         #endif
+        #if HAS_EEPROM
+            st_airtime_limit = ((uint16_t)EEPROM.read(eeprom_addr(ADDR_CONF_STAL)) << 8 | EEPROM.read(eeprom_addr(ADDR_CONF_STAL)+1)) / 10000.0;
+            lt_airtime_limit = ((uint16_t)EEPROM.read(eeprom_addr(ADDR_CONF_LTAL)) << 8 | EEPROM.read(eeprom_addr(ADDR_CONF_LTAL)+1)) / 10000.0;
+        #elif MCU_VARIANT == MCU_NRF52
+            st_airtime_limit = ((uint16_t)eeprom_read(eeprom_addr(ADDR_CONF_STAL)) << 8 | eeprom_read(eeprom_addr(ADDR_CONF_STAL)+1)) / 10000.0;
+            lt_airtime_limit = ((uint16_t)eeprom_read(eeprom_addr(ADDR_CONF_LTAL)) << 8 | eeprom_read(eeprom_addr(ADDR_CONF_LTAL)+1)) / 10000.0;
+        #endif
+        if (st_airtime_limit >= 1.0) st_airtime_limit = 0.0;
+        if (lt_airtime_limit >= 1.0) lt_airtime_limit = 0.0;
 	}
 }
 
@@ -1996,6 +2023,7 @@ void eeprom_conf_save() {
 		eeprom_update(eeprom_addr(ADDR_CONF_FREQ)+0x03, lora_freq);
 
 		eeprom_update(eeprom_addr(ADDR_CONF_OK), CONF_OK_BYTE);
+		airtime_conf_save();
 		led_indicate_info(10);
 	} else {
 		led_indicate_warning(10);

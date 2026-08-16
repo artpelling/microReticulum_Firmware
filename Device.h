@@ -30,10 +30,12 @@
 #define END_SECTION_SIZE 256
 
 #if defined(NRF52840_XXAA)
-// https://learn.adafruit.com/introducing-the-adafruit-nrf52840-feather/hathach-memory-map
-// each section follows along from one another, in this order
-// this is always at the start of the memory map
-#define APPLICATION_START 0x26000
+// S140 v7 moves the application start from 0x26000 to 0x27000.
+#if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+  #define APPLICATION_START 0x27000
+#else
+  #define APPLICATION_START 0x26000
+#endif
 
 #define USER_DATA_START 0xED000
 

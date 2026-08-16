@@ -76,6 +76,8 @@ extern bool nomadnet_enabled;
 extern RNS::Destination nomadnet_destination;
 extern char nomadnet_name[64];
 extern float battery_voltage;
+extern void update_pmu(bool on_demand);
+extern void airtime_conf_save();
 extern float battery_percent;
 extern uint8_t battery_state;
 extern void hard_reset(void);
@@ -262,8 +264,8 @@ static void register_provisioning_namespaces() {
 
   metrics.register_namespace("Device", PROV_NS_METRICS_DEV)
     //.metric_string("transport_identity", PROV_METRICS_DEV_VER, []() { return std::to_string(MAJ_VERS) + "." + std::to_string(MIN_VERS); })
-    .metric_float("Battery Voltage", PROV_METRICS_DEV_BATV, []() { return battery_voltage; })
-    .metric_float("Battery Percent", PROV_METRICS_DEV_BATP, []() { return battery_percent; })
+    .metric_float("Battery Voltage", PROV_METRICS_DEV_BATV, []() { update_pmu(true); return battery_voltage; })
+    .metric_float("Battery Percent", PROV_METRICS_DEV_BATP, []() { update_pmu(true); return battery_percent; })
 /*
     .metric_string("Battery State", PROV_METRICS_DEV_BATS, []() {
       switch (battery_state) {
@@ -354,10 +356,10 @@ static void register_provisioning_namespaces() {
         [](const Value& v) { implicit_l = (uint8_t)v.as_int(); return true; })
       .field_float("ST Airtime Limit", PROV_RADIO_STAL, FF_LIVE_APPLY,
         (ffloat_t)st_airtime_limit, (ffloat_t)0, (ffloat_t)1.0,
-        [](const Value& v) { st_airtime_limit = (float)v.as_float(); return true; })
+        [](const Value& v) { st_airtime_limit = (float)v.as_float(); airtime_conf_save(); return true; })
       .field_float("LT Airtime Limit", PROV_RADIO_LTAL, FF_LIVE_APPLY,
         (ffloat_t)lt_airtime_limit, (ffloat_t)0, (ffloat_t)1.0,
-        [](const Value& v) { lt_airtime_limit = (float)v.as_float(); return true; })
+        [](const Value& v) { lt_airtime_limit = (float)v.as_float(); airtime_conf_save(); return true; })
       .on_commit([](Namespace& ns) {
         //TRACE("[provision] Radio commit\n");
         Value v;

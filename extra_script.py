@@ -122,10 +122,11 @@ def device_wipe(env):
     print("--- Wiping Device ---")
     env.Execute("rnodeconf --eeprom-wipe " + env.subst("$UPLOAD_PORT"))
 
-def device_set_firmware_hash(firmware_hash, env):
+def device_set_firmware_hash(firmware_hash, env, port_path=None):
     import serial
 
-    port_path = env.subst("$UPLOAD_PORT")
+    if port_path is None:
+        port_path = env.subst("$UPLOAD_PORT")
     frame = firmware_hash_kiss_frame(firmware_hash)
     print("Writing firmware hash directly over KISS for unsupported rnodeconf model...")
     with serial.Serial(port_path, 115200, timeout=0.1) as port:
@@ -137,6 +138,36 @@ def device_set_firmware_hash(firmware_hash, env):
         port.write(frame)
         port.flush()
         time.sleep(1)
+
+def solar_runtime_port(env):
+    # PlatformIO leaves UPLOAD_PORT pointing at the temporary nRF DFU endpoint.
+    # Prefer the stable Linux by-id symlink: rnodeconf resets the device while
+    # provisioning, which can renumber /dev/ttyACM*.
+    import glob
+    import os
+    from serial.tools import list_ports
+
+    ports = [port.device for port in list_ports.comports()
+             if port.vid == 0x2886 and port.pid == 0x0059]
+    if len(ports) != 1:
+        raise RuntimeError(f"Expected one Seeed Solar Node runtime port, found: {ports}")
+    for path in glob.glob("/dev/serial/by-id/*"):
+        if os.path.realpath(path) == ports[0]:
+            print("Solar Node runtime port:", path)
+            return path
+    print("Solar Node runtime port:", ports[0])
+    return ports[0]
+
+def solar_is_provisioned(env):
+    import serial
+
+    with serial.Serial(solar_runtime_port(env), 115200, timeout=0.1) as port:
+        port.reset_input_buffer()
+        port.write(bytes([0xC0, 0x51, 0x00, 0xC0]))
+        port.flush()
+        time.sleep(1)
+        reply = port.read(512)
+    return bytes([0xC0, 0x51, 0xC5, 0xCC]) in reply
 
 def device_provision(env):
     # Device provision
@@ -164,6 +195,11 @@ def device_provision(env):
             env.Execute("rnodeconf --product 15 --model 17 --hwrev 1 --rom " + env.subst("$UPLOAD_PORT"))
         case "heltec_t114" | "heltec_t114_local":
             env.Execute("rnodeconf --product c2 --model c7 --hwrev 1 --rom " + env.subst("$UPLOAD_PORT"))
+        case "seeed_solar_node":
+            if solar_is_provisioned(env):
+                print("Solar Node already provisioned; preserving EEPROM configuration")
+            else:
+                env.Execute("rnodeconf --product c5 --model cc --hwrev 1 --rom " + solar_runtime_port(env))
         case _:
             print(f"Unknown board variant {variant}, can not provision device!")
 
@@ -173,7 +209,7 @@ def firmware_hash(source, env):
     source_file = source[0].get_abspath()
     platform = env.GetProjectOption("platform")
     print("Platform:", platform)
-    if (platform == "nordicnrf52"):
+    if "nordicnrf52" in platform:
         build_dir = env.subst("$BUILD_DIR")
         env.Execute("cd " + build_dir + "; unzip -o " + source_file + " " + env.subst("$PROGNAME") + ".bin")
         #source_file.replace(".zip", ".bin")
@@ -183,7 +219,11 @@ def firmware_hash(source, env):
         calc_hash = hashlib.sha256(firmware_data).digest()
         hex_hash = calc_hash.hex()
         print("firmware_hash:", hex_hash)
-        env.Execute("rnodeconf --firmware-hash " + hex_hash + " " + env.subst("$UPLOAD_PORT"))
+        if env.GetProjectOption("custom_variant") == "seeed_solar_node":
+            # rnodeconf has no host-side model entry for generic model cc.
+            device_set_firmware_hash(calc_hash, env, solar_runtime_port(env))
+        else:
+            env.Execute("rnodeconf --firmware-hash " + hex_hash + " " + env.subst("$UPLOAD_PORT"))
     else:
         print("source_file:", source_file)
         firmware_data = open(source_file, "rb").read()
