@@ -1476,6 +1476,7 @@ void setTXPower() {
 		if (model == MODEL_CA) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
 		if (model == MODEL_C8) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
 		if (model == MODEL_CB) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
+		if (model == MODEL_CC) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
 
 		if (model == MODEL_D4) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
 		if (model == MODEL_D9) LoRa->setTxPower(mapped_lora_txp, PA_OUTPUT_PA_BOOST_PIN);
@@ -1945,7 +1946,11 @@ void dia_conf_save(uint8_t val) {
     // have to do a flush because we're only writing 2 bytes and it syncs after 8
     eeprom_flush();
   #endif
-	hard_reset();
+  #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+    avoid_interference = val == 0x00;
+  #else
+	  hard_reset();
+  #endif
 }
 
 void np_int_conf_save(uint8_t p_int) {

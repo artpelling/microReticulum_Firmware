@@ -1824,7 +1824,7 @@ void serial_callback(uint8_t sbyte) {
       if (sbyte == 0xFF) {
         kiss_indicate_txpower();
       } else {
-        int txp = sbyte;
+        int txp = (int8_t)sbyte;
         #if MODEM == MODEM_RUNTIME
           if (current_modem == SX1262) {
             if (txp > 22) txp = 22;
