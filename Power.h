@@ -198,10 +198,14 @@ float pmu_temperature = PMU_TEMP_MIN-1;
   float bat_delay_v = 0;
   float bat_state_change_v = 0;
 #elif BOARD_MODEL == BOARD_SENSECAP_SOLAR
-  // Match Meshtastic's Solar Node ADC calibration and OCV end points.
+  // Meshtastic's SenseCAP Solar Node battery model.
   #define BAT_V_MIN       2.786
   #define BAT_V_MAX       4.200
   #define BATTERY_SENSE_SAMPLES 15
+  #define BATTERY_OCV_POINTS 11
+  const uint16_t battery_ocv[BATTERY_OCV_POINTS] = {4200, 3986, 3922, 3812, 3734, 3645, 3527, 3420, 3281, 3087, 2786};
+  float battery_last_read_mv = 2786;
+  bool battery_initial_read_done = false;
   const uint8_t pin_vbat = 16;
   const uint8_t pin_vbat_enable = 19;
 #elif BOARD_MODEL == BOARD_RAK4631 || BOARD_MODEL == BOARD_RAK3401
@@ -245,21 +249,44 @@ void measure_temperature() {
   #endif
 }
 
+#if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+uint8_t sensecap_battery_percent(uint16_t voltage_mv) {
+  float battery_soc = 0.0f;
+  for (uint8_t i = 0; i < BATTERY_OCV_POINTS; i++) {
+    if (battery_ocv[i] <= voltage_mv) {
+      if (i == 0) battery_soc = 100.0f;
+      else battery_soc = 10.0f * (BATTERY_OCV_POINTS - 1 - i + (float)(voltage_mv - battery_ocv[i]) / (battery_ocv[i-1] - battery_ocv[i]));
+      break;
+    }
+  }
+  if (battery_soc < 0.0f) return 0;
+  if (battery_soc > 100.0f) return 100;
+  return (uint8_t)battery_soc;
+}
+#endif
+
 void measure_battery() {
   #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
-    // D19 enables the divider when LOW. Keep it off except during a reading.
+    // Meshtastic uses the nRF52840's 3.6 V internal reference and this OCV curve.
     uint32_t raw = 0;
     digitalWrite(pin_vbat_enable, LOW);
     delay(10);
     for (uint8_t i = 0; i < BATTERY_SENSE_SAMPLES; i++) raw += analogRead(pin_vbat);
     digitalWrite(pin_vbat_enable, HIGH);
+    raw /= BATTERY_SENSE_SAMPLES;
 
-    const float battery_mv = (raw / (float)BATTERY_SENSE_SAMPLES) * (3.3f * 3300.0f / 4096.0f);
-    battery_installed = true;
+    const float scaled_mv = raw * (3.3f * 3600.0f / 4096.0f);
+    if (!battery_initial_read_done) {
+      if (scaled_mv > battery_last_read_mv) battery_last_read_mv = scaled_mv;
+      battery_initial_read_done = true;
+    } else {
+      battery_last_read_mv += (scaled_mv - battery_last_read_mv) * 0.5f;
+    }
+
+    battery_installed = battery_last_read_mv >= (BAT_V_MIN * 1000.0f - 500.0f);
     battery_indeterminate = true;
-    battery_voltage = battery_mv / 1000.0f;
-    const float percent = ((battery_voltage - BAT_V_MIN) / (BAT_V_MAX - BAT_V_MIN)) * 100.0f;
-    battery_percent = (float)((uint8_t)(percent < 0.0f ? 0.0f : (percent > 100.0f ? 100.0f : percent)));
+    battery_voltage = battery_last_read_mv / 1000.0f;
+    battery_percent = battery_installed ? sensecap_battery_percent((uint16_t)battery_last_read_mv) : 0.0f;
     // CN3165 does not expose a readable charging/fault state.
     battery_state = BATTERY_STATE_UNKNOWN;
     battery_ready = true;
@@ -494,7 +521,7 @@ bool init_pmu() {
     pinMode(pin_vbat, INPUT);
     pinMode(pin_vbat_enable, OUTPUT);
     digitalWrite(pin_vbat_enable, HIGH);
-    analogReference(AR_INTERNAL_3_0);
+    analogReference(AR_INTERNAL);
     analogReadResolution(12);
     // Take the first reading on the first main-loop iteration.
     last_pmu_update = millis() - pmu_update_interval;

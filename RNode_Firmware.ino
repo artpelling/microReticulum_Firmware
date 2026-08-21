@@ -2764,6 +2764,17 @@ void loop() {
 
   #if HAS_BLUETOOTH || HAS_BLE == true
     if (!console_active && bt_ready) update_bt();
+    #if BOARD_MODEL == BOARD_SENSECAP_SOLAR
+      static bool battery_status_sent_to_bt = false;
+      if (bt_state == BT_STATE_CONNECTED) {
+        if (!battery_status_sent_to_bt && battery_ready) {
+          kiss_indicate_battery();
+          battery_status_sent_to_bt = true;
+        }
+      } else {
+        battery_status_sent_to_bt = false;
+      }
+    #endif
   #endif
 
   #if HAS_WIFI
