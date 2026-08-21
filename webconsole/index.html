@@ -798,7 +798,7 @@ class BLETransport {
     this.onStatus({state:'connecting'});
     try {
       if (this._preselected) { this.device = this._preselected; this._preselected = null; }
-      else                   { this.device = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS_SERVICE] }] }); }
+      else                   { this.device = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS_SERVICE] }, { namePrefix: 'RNode' }], optionalServices: [NUS_SERVICE] }); }
       this._gattHandler = () => this.onStatus({state:'closed'});
       this.device.addEventListener('gattserverdisconnected', this._gattHandler);
       await this._attach();
